@@ -4,6 +4,8 @@
 
 Submit a job, see which worker claimed it and follow each attempt through to a result or a dead letter. TaskForge is a locally tested development platform. The default stack runs three independent Celery containers.
 
+[Explore the recorded demo](https://marellavenkatadeepak.github.io/taskforge/) · Compare worker counts, inspect the recovery timeline and view mobile and desktop captures. The public site runs without a backend.
+
 ![TaskForge local demo with actual worker activity](dashboard.png)
 
 [Mobile screenshot](mobile.png) · [Architecture and ER diagram](ARCHITECTURE.md) · [Measurements](BENCHMARKS.md) · [Interview guide](INTERVIEW_PREPARATION.md) · [Progress](PROGRESS.md)
@@ -76,4 +78,5 @@ Host smoke and benchmark scripts require HTTPX. Install Playwright and its Chrom
 [Six tests passed with 89% coverage](COVERAGE.txt). Three containers completed 1,000 lightweight jobs at 79.93 jobs/s in one local run. See [benchmarks and recovery limitations](BENCHMARKS.md). A four-node fork and join was tested through real workers. Dependencies gate execution and do not transfer output between nodes. Search, sorting and export operate on one page. No public backend deployment is claimed.
 
 [Development](DEVELOPMENT.md) · [Deployment](DEPLOYMENT.md) · [Contributing](CONTRIBUTING.md) · [Changes](CHANGELOG.md)
+
 

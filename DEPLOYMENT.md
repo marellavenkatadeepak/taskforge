@@ -1,6 +1,6 @@
 # Deployment decision
 
-**Use Docker Compose locally.** No public TaskForge endpoint has been verified. The scheduler must run even when nobody has the dashboard open. A sleeping API host leaves no process to advance scheduled jobs, retry failures or detect lost heartbeats unless those responsibilities run elsewhere.
+**Use Docker Compose locally.** The [recorded walkthrough](https://marellavenkatadeepak.github.io/taskforge/) runs on GitHub Pages from the gh-pages branch. Chrome checks returned HTTP 200 on desktop and mobile and exercised the worker selector, architecture and screenshot switches. The API remains local. The scheduler must run even when nobody has the dashboard open. A sleeping API host leaves no process to advance scheduled jobs, retry failures or detect lost heartbeats unless those responsibilities run elsewhere.
 
 ## Free-tier assessment · 23 December 2026
 
@@ -22,3 +22,4 @@ Run `docker compose config --quiet`, then `docker compose up --build -d`. Inspec
 Start with a clearly labeled recording or static walkthrough of a local run. Keep data synthetic and remove credentials and account identifiers. For an interactive pilot, complete the [security checklist](SECURITY.md), provision private durable PostgreSQL, broker and continuous scheduler and worker capacity, and run schema changes once before the API rollout. Build Next.js with its API destination pointing to the reachable backend. Preserve cookies and disable buffering for the event stream.
 
 Record a baseline, take a restorable database backup, deploy compatible workers before accepting new job types and check submit, execute, retry, cancel and restart behavior. Alert on overdue outbox entries and heartbeat age. For rollback, stop accepting submissions, drain consumers where possible and restore a prior compatible image. Avoid database rollback unless a tested recovery procedure accounts for jobs accepted since the backup.
+

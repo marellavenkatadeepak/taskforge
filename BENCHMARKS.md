@@ -29,3 +29,7 @@ The separate k6 script checks submission only. Provide a temporary key via FORGE
 Run only against the disposable local taskforge Compose project. With at least two workers and no other tasks, set LAB=1 in the shell and run `python lab.py`. The script stops the container claiming the eight-second demo workload and starts it again in a finally block. One run took 29.09 seconds from issuing the stop to observing successful completion. The scheduler recorded a lost heartbeat about 19.23 seconds after the first claim. Another worker finished attempt two. The measure includes backoff, the second workload and observation delay.
 
 Use the demo handler with {"seconds":5}, timeout 1 and retries 0 to exercise dead lettering, or {"fail":1} and retries 2 to observe recovery. Use a burst of demo jobs to observe congestion. No public container control endpoint is provided.
+
+## Independent submission check
+
+The k6 workload passed 100 of 100 HTTP checks with five virtual users and no HTTP errors. The driver targeted api on port 8000 from the internal Compose network. A subsequent API read showed all 100 completed and zero dead letters. The temporary key was revoked. This is a separate test from the 1,000-job latency measurements.
