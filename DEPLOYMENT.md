@@ -1,0 +1,24 @@
+# Deployment decision
+
+**Use Docker Compose locally.** No public TaskForge endpoint has been verified. The scheduler must run even when nobody has the dashboard open. A sleeping API host leaves no process to advance scheduled jobs, retry failures or detect lost heartbeats unless those responsibilities run elsewhere.
+
+## Free-tier assessment · 23 December 2026
+
+| Service | Potential use | Constraint for this deployment |
+|---|---|---|
+| [Render Free](https://render.com/docs/free) | Short-lived web demo | Free web services sleep after 15 idle minutes. The free resource list excludes dedicated background workers, and free PostgreSQL expires after 30 days. |
+| [Neon Free](https://neon.com/pricing) | Temporary PostgreSQL instance | 100 CU-hours and 1 GB of storage per project. Scheduler polling and heartbeats can prevent scale-to-zero. Continuous 0.25 CU for 30 days would consume 180 CU-hours. |
+| [Upstash Redis Free](https://upstash.com/pricing/redis) | Small experimental broker | 500,000 commands per month and 250 MB of data. One command per second for 30 days is 2,592,000 commands. Measure idle Celery traffic and test broker compatibility before adoption. |
+| [Vercel Hobby](https://vercel.com/docs/plans/hobby) | Personal Next.js product walkthrough | Hosting the web application alone supplies no always-on Celery process. A deployed dashboard would also need a reachable API and a tested streaming proxy. |
+
+The arithmetic illustrates possible costs against quotas. These are estimates, not measured consumption. Recheck terms before provisioning. No account upgrade or payment is required to run this repository locally.
+
+## Local release check
+
+Run `docker compose config --quiet`, then `docker compose up --build -d`. Inspect `docker compose ps` and follow [the smoke test](DEVELOPMENT.md). Check a completed result and a fresh heartbeat separately. The API health route tests PostgreSQL connectivity only. Use `docker compose down` to stop the stack while retaining the named database volume.
+
+## Path to a hosted demo
+
+Start with a clearly labeled recording or static walkthrough of a local run. Keep data synthetic and remove credentials and account identifiers. For an interactive pilot, complete the [security checklist](SECURITY.md), provision private durable PostgreSQL, broker and continuous scheduler and worker capacity, and run schema changes once before the API rollout. Build Next.js with its API destination pointing to the reachable backend. Preserve cookies and disable buffering for the event stream.
+
+Record a baseline, take a restorable database backup, deploy compatible workers before accepting new job types and check submit, execute, retry, cancel and restart behavior. Alert on overdue outbox entries and heartbeat age. For rollback, stop accepting submissions, drain consumers where possible and restore a prior compatible image. Avoid database rollback unless a tested recovery procedure accounts for jobs accepted since the backup.
