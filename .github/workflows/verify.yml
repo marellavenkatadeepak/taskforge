@@ -1,0 +1,27 @@
+name: Verify TaskForge
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  local-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install ruff httpx playwright
+      - run: ruff check --select F *.py
+      - run: npm ci && npm test
+        working-directory: web
+      - run: docker compose up -d --build --wait
+      - run: docker compose run --rm -e COVERAGE_FILE=/tmp/.coverage api python -m pytest -p no:cacheprovider --cov=forge --cov=advanced --cov=handlers --cov-fail-under=80 test_forge.py
+      - run: python smoke.py
+      - run: python -m playwright install --with-deps chromium
+      - run: python browser.py
+      - if: always()
+        run: docker compose down
