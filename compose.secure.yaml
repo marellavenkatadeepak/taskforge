@@ -1,0 +1,98 @@
+name: taskforge-secure
+x-base: &base
+  image: taskforge-secure-app
+  build: .
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  networks: [private]
+  environment: &runtime
+    FORGE_ENV: production
+    PUBLIC_ORIGIN: https://${FORGE_HOST:?set hostname}${ORIGIN_PORT:-}
+    DATABASE_URL: postgresql+psycopg://forge_runtime:${RUNTIME_SECRET:?missing runtime secret}@db/forge
+    BROKER: redis://:${REDIS_SECRET:?missing Redis secret}@broker:6379/0
+    LAB: "0"
+    MAX_PENDING: "500"
+  depends_on:
+    migrate: {condition: service_completed_successfully}
+    broker: {condition: service_healthy}
+services:
+  db:
+    image: postgres:16-alpine
+    networks: [private]
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: forge
+      POSTGRES_PASSWORD: ${MIGRATION_SECRET:?missing DB secret}
+    volumes: [records:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD","pg_isready","-U","forge"]
+      interval: 3s
+      retries: 30
+  broker:
+    image: redis:7-alpine
+    networks: [private]
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${REDIS_SECRET:?missing Redis secret}
+    command: ['sh','-ec','exec redis-server --appendonly yes --requirepass "$$REDISCLI_AUTH"']
+    volumes: [messages:/data]
+    healthcheck:
+      test: ["CMD","redis-cli","ping"]
+      interval: 3s
+  migrate:
+    <<: *base
+    restart: "no"
+    depends_on:
+      db: {condition: service_healthy}
+    environment:
+      DATABASE_URL: postgresql+psycopg://forge:${MIGRATION_SECRET}@db/forge
+      RUNTIME_SECRET: ${RUNTIME_SECRET}
+      BROKER: redis://broker:6379
+    command: sh -ec "python forge.py init && python bootstrap.py"
+  api:
+    <<: *base
+    command: uvicorn forge:api --host 0.0.0.0 --no-access-log
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request as u;u.urlopen('http://localhost:8000/health')"]
+      interval: 5s
+      retries: 15
+  scheduler:
+    <<: *base
+    command: python forge.py tick
+  worker:
+    <<: *base
+    command: celery -A forge:cel worker -Q fast,default,batch -c 2 --max-tasks-per-child=300 --loglevel=WARNING
+    stop_grace_period: 135s
+    deploy:
+      replicas: 3
+      resources:
+        limits: {memory: 512M,cpus: '1.0'}
+  web:
+    build: web
+    networks: [private]
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  gateway:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    networks: [private,edge]
+    depends_on:
+      api: {condition: service_healthy}
+      web: {condition: service_started}
+    ports: ["${HTTP_BIND:-127.0.0.1:8088}:80","${HTTPS_BIND:-127.0.0.1:8443}:443"]
+    environment:
+      FORGE_HOST: ${FORGE_HOST}
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro,certificates:/data,caddy:/config]
+networks:
+  private: {internal: true}
+  edge: {}
+volumes:
+  records:
+  messages:
+  certificates:
+  caddy:
+

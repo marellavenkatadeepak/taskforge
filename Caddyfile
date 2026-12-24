@@ -1,0 +1,29 @@
+{$FORGE_HOST} {
+  header {
+    Strict-Transport-Security "max-age=31536000"
+    X-Content-Type-Options nosniff
+    Referrer-Policy no-referrer
+    X-Frame-Options DENY
+    -Server
+  }
+  request_body {
+    max_size 300KB
+  }
+  @private path /api/metrics* /metrics* /api/register* /api/*/../*
+  handle @private {
+    respond 404
+  }
+  handle_path /api/* {
+    reverse_proxy api:8000 {
+      header_up X-Forge-IP {remote_host}
+      flush_interval -1
+    }
+  }
+  handle /openapi.json {
+    reverse_proxy api:8000
+  }
+  handle {
+    reverse_proxy web:3000
+  }
+}
+

@@ -3,3 +3,10 @@ web
 .env
 __pycache__
 *.png
+.env.*
+*.pem
+*.key
+*.dump
+secrets/
+.github/
+.ruff_cache/

@@ -8,3 +8,9 @@ node_modules/
 .next/
 *.tsbuildinfo
 test-results/
+.env.*
+!.env.example
+*.pem
+*.key
+*.dump
+secrets/

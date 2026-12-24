@@ -1,5 +1,7 @@
 """Recurring dispatch and dependency gates share the job scheduler transaction."""
 
+import operations as ops
+import json
 from datetime import datetime
 from graphlib import CycleError, TopologicalSorter
 from secrets import token_hex
@@ -41,7 +43,12 @@ def install(api, db, U, Job, create, sql, one, check, event):
         cron: str
         zone: str = "UTC"
 
+    class Binding(BaseModel):
+        node: str = Field(min_length=1, max_length=64)
+        field: str = Field(default="", max_length=80)
+
     class Node(Template):
+        bindings: dict[str, Binding] = Field(default_factory=dict, max_length=10)
         id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,64}$")
         needs: list[str] = Field(default_factory=list, max_length=49)
         when: Literal["success", "failure", "always"] = "success"
@@ -92,6 +99,8 @@ def install(api, db, U, Job, create, sql, one, check, event):
             q = """update schedules set spec=cast(:p as jsonb),cron=:r,zone=:z,due=:d
                 where id=:i and owner=:o returning *"""
         with db().begin() as c:
+            if sid is None:
+                ops.capacity(c, owner, "schedules")
             row = one(
                 c,
                 q,
@@ -103,6 +112,7 @@ def install(api, db, U, Job, create, sql, one, check, event):
                 d=due,
             )
             check(row)
+            ops.audit(c, owner, "schedule.edit" if sid else "schedule.create", row.id)
             return row
 
     @api.post("/schedules")
@@ -123,6 +133,7 @@ def install(api, db, U, Job, create, sql, one, check, event):
                 o=u.id,
             )
             check(row)
+            ops.audit(c, u.id, "schedule.toggle", sid)
             due = occurrences(row.cron, row.zone, time())[0] if row.paused else row.due
             return one(
                 c,
@@ -134,7 +145,7 @@ def install(api, db, U, Job, create, sql, one, check, event):
     def nodes(c, fid):
         return sql(
             c,
-            """select n.id,n.spec,n.condition,n.job,coalesce(j.state,n.state) as state,
+            """select n.id,n.spec,n.bindings,n.error,n.condition,n.job,coalesce(j.state,n.state) as state,
             array(select parent from flow_edges where flow=n.flow and child=n.id) as needs
             from flow_nodes n left join jobs j on j.id=n.job
             where n.flow=:f order by n.ordinal""",
@@ -160,6 +171,8 @@ def install(api, db, U, Job, create, sql, one, check, event):
                             job=n.job,
                             needs=n.needs,
                             when=n.condition,
+                            bindings=n.bindings,
+                            error=n.error,
                         )
                         for n in nodes(c, r.id)
                     ],
@@ -185,11 +198,33 @@ def install(api, db, U, Job, create, sql, one, check, event):
                     and any(s in {"dead_letter", "cancelled"} for s in deps)
                 )
             )
-            job = create(c, owner, Job(**n.spec)) if eligible else None
-            states[n.id] = job.state if job else "skipped"
+            job = None
+            error = None
+            if eligible:
+                try:
+                    params = dict(n.spec["params"])
+                    for param, binding in n.bindings.items():
+                        result = one(
+                            c,
+                            "select output from flow_nodes join results using(job) where flow=:f and id=:i",
+                            f=fid,
+                            i=binding["node"],
+                        )
+                        if result is None:
+                            raise ValueError("No upstream output")
+                        params[param] = (
+                            result.output[binding["field"]]
+                            if binding["field"]
+                            else result.output
+                        )
+                    job = create(c, owner, Job(**(n.spec | {"params": params})))
+                except (IndexError, KeyError, ValueError, TypeError):
+                    error = "Dependency output is missing or incompatible with the job input"
+            states[n.id] = job.state if job else ("dead_letter" if error else "skipped")
             sql(
                 c,
-                "update flow_nodes set job=:j,state=:s where flow=:f and id=:i",
+                "update flow_nodes set job=:j,state=:s,error=:err where flow=:f and id=:i",
+                err=error,
                 j=job.id if job else None,
                 s=states[n.id],
                 f=fid,
@@ -221,6 +256,12 @@ def install(api, db, U, Job, create, sql, one, check, event):
                 "Dependencies must be unique, existing nodes",
                 422,
             )
+            for param, b in n.bindings.items():
+                check(
+                    b.node in n.needs and param in n.job.params,
+                    "Bindings require a direct parent and a declared target parameter",
+                    422,
+                )
             check(
                 n.needs or n.when != "failure", "Failure nodes need a dependency", 422
             )
@@ -232,6 +273,8 @@ def install(api, db, U, Job, create, sql, one, check, event):
             raise HTTPException(422, "Workflow contains a cycle") from exc
         fid = token_hex(12)
         with db().begin() as c:
+            ops.capacity(c, u.id, "flows")
+            ops.audit(c, u.id, "flow.create", fid)
             sql(
                 c,
                 "insert into flows(id,owner,created) values(:f,:o,:t)",
@@ -243,8 +286,9 @@ def install(api, db, U, Job, create, sql, one, check, event):
                 n = index[key]
                 sql(
                     c,
-                    """insert into flow_nodes(flow,id,ordinal,spec,condition)
-                    values(:f,:i,:n,cast(:p as jsonb),:w)""",
+                    """insert into flow_nodes(flow,id,ordinal,spec,condition,bindings)
+                    values(:f,:i,:n,cast(:p as jsonb),:w,cast(:b as jsonb))""",
+                    b=json.dumps(n.model_dump()["bindings"]),
                     f=fid,
                     i=key,
                     n=ordinal,
@@ -272,6 +316,7 @@ def install(api, db, U, Job, create, sql, one, check, event):
             )
             check(row)
             check(row.state == "running", "Workflow already terminal", 409)
+            ops.audit(c, u.id, "flow.cancel", fid)
             sql(c, "update flows set state='cancelled' where id=:f", f=fid)
             sql(
                 c,
@@ -307,8 +352,20 @@ def install(api, db, U, Job, create, sql, one, check, event):
                      order by due limit 50 for update skip locked""",
             t=now,
         ).all():
-            due = occurrences(s.cron, s.zone, now)[0]
-            job = create(c, s.owner, Job(**s.spec))
+            try:
+                due = occurrences(s.cron, s.zone, now)[0]
+                job = create(c, s.owner, Job(**s.spec))
+            except (ValueError, HTTPException) as exc:
+                if isinstance(exc, ValueError) or exc.status_code == 422:
+                    sql(c, "update schedules set paused=true where id=:i", i=s.id)
+                    ops.audit(c, s.owner, "schedule.invalid", s.id)
+                    continue
+                if exc.status_code == 429:
+                    sql(
+                        c, "update schedules set due=:t where id=:i", t=now + 30, i=s.id
+                    )
+                    continue
+                raise
             sql(
                 c,
                 "insert into schedule_runs values(:s,:d,:j)",
@@ -322,7 +379,12 @@ def install(api, db, U, Job, create, sql, one, check, event):
             """select id,owner from flows where state='running'
                      order by checked limit 50 for update skip locked""",
         ).all():
-            progress(c, f.id, f.owner)
+            try:
+                with c.begin_nested():
+                    progress(c, f.id, f.owner)
+            except HTTPException as exc:
+                if exc.status_code != 429:
+                    raise
+                sql(c, "update flows set checked=:t where id=:f", t=now, f=f.id)
 
     return advance
-

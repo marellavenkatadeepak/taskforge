@@ -30,7 +30,7 @@ def app(monkeypatch):
     )
     try:
         with engine.begin() as c:
-            for path in ("schema.sql", "advanced.sql"):
+            for path in ("schema.sql", "advanced.sql", "hardening.sql"):
                 c.exec_driver_sql(open(path).read())
         with TestClient(f.api) as client:
             assert client.get("/jobs").status_code == 401
@@ -161,3 +161,131 @@ def test_handlers():
         run("csv", dict(text="a,b\n1"), 1)
     with pytest.raises(ValueError):
         run("unknown", {}, 1)
+
+
+def test_preferences_audit_and_limits(app, monkeypatch):
+    assert app.get("/capabilities").json()["register"]
+    p = {"notify": True, "theme": "light"}
+    assert app.put("/preferences", json=p).json() == p
+    assert app.get("/me").json()["preferences"] == p
+    assert app.get("/audit").status_code == 403
+    key = app.post("/keys?label=qa").json()["token"]
+    assert (
+        app.post(
+            "/keys?label=nested", headers={"Authorization": "Bearer " + key}
+        ).status_code
+        == 403
+    )
+    with f.db.begin() as c:
+        f.sql(c, "update users set role='admin'")
+    assert app.post("/queues/default?paused=true").is_success
+    assert app.post("/queues/default?paused=false").is_success
+    assert app.get("/audit").json()[0]["action"] == "queue.resume"
+    monkeypatch.setenv("MAX_PENDING", "1")
+    a = app.post("/jobs", json=job | dict(key="one")).json()
+    assert app.post("/jobs", json=job | dict(key="one")).json()["id"] == a["id"]
+    assert app.post("/jobs", json=job).status_code == 429
+    monkeypatch.setattr(f.ops, "production", True)
+    assert (
+        app.post(
+            "/jobs", json=job, headers={"Origin": "https://invalid.example"}
+        ).status_code
+        == 403
+    )
+    monkeypatch.setattr(f.ops, "registration", False)
+    assert (
+        app.post(
+            "/register",
+            json={"email": "foo@bar.invalid", "password": "test-only-password"},
+        ).status_code
+        == 403
+    )
+
+
+def test_bound_graph(app):
+    a = dict(
+        id="a",
+        job=dict(kind="batch", name="group", params={"values": list(range(1, 13))}),
+    )
+    b = dict(
+        id="b",
+        job=dict(kind="aggregate", name="summary", params={"values": [0]}),
+        needs=["a"],
+        bindings={"values": {"node": "a", "field": ""}},
+    )
+    assert (
+        app.post("/flows", json={"nodes": [a, b | dict(needs=[])]}).status_code == 422
+    )
+    assert app.post("/flows", json={"nodes": [a, b]}).is_success
+    for _ in range(3):
+        f.tick()
+    flow = app.get("/flows").json()[0]
+    assert flow["state"] == "completed"
+    result = app.get("/jobs/" + flow["nodes"][1]["job"]).json()["output"]
+    assert result == dict(total=78, mean=39, count=2)
+    b["bindings"]["values"]["field"] = "absent"
+    app.post("/flows", json={"nodes": [a, b]}).raise_for_status()
+    for _ in range(3):
+        f.tick()
+    failed = app.get("/flows").json()[0]
+    assert failed["state"] == "failed" and failed["nodes"][1]["error"]
+
+
+def test_retention_and_telemetry(app):
+    from retention import clean
+
+    class Sender:
+        hostname = "test-worker"
+
+    f.beat(Sender())
+    f.beat(Sender())
+    assert len(app.get("/workers/history").json()) == 2
+    for i in range(3):
+        app.post(
+            "/jobs", json=job | dict(priority=i, name="query " + str(i))
+        ).raise_for_status()
+    assert app.get("/jobs?q=QUERY&sort=priority&offset=1").json()[0]["priority"] == 1
+    assert not app.get("/jobs?state=completed").json()
+    f.tick()
+    assert sum(r["count"] for r in app.get("/stats").json()["histogram"]) == 3
+    with f.db.begin() as c:
+        f.sql(c, "update jobs set finished=1")
+        f.sql(c, "update heartbeats set ts=ts-900000")
+        assert clean(c)["jobs"] == 3
+        assert clean(c, True)["heartbeats"] == 2
+        assert clean(c)["jobs"] == 0
+        with pytest.raises(ValueError):
+            clean(c, days=1)
+
+
+def test_publish_error_releases_reservation(app, monkeypatch):
+    j = app.post("/jobs", json=job).json()["id"]
+
+    def offline(**kwargs):
+        raise ConnectionError("test outage")
+
+    monkeypatch.setattr(f.execute, "apply_async", offline)
+    with pytest.raises(ConnectionError):
+        f.tick()
+    with f.db.begin() as c:
+        assert (
+            f.one(c, "select available from outbox where job=:j", j=j).available
+            < f.now() + 3
+        )
+    assert app.get("/jobs/" + j).json()["state"] == "queued"
+
+
+def test_export_and_disabled_template(app, monkeypatch):
+    import json
+
+    data = {"cron": "*/2 * * * *", "job": {"kind": "demo", "name": "demo"}}
+    app.post("/schedules", json=data).raise_for_status()
+    with f.db.begin() as c:
+        f.sql(c, "update schedules set due=0")
+    monkeypatch.setattr(f.ops, "lab", False)
+    app.post("/jobs", json=job).raise_for_status()
+    f.tick()
+    assert app.get("/schedules").json()[0]["paused"]
+    rows = [json.loads(line) for line in app.get("/export").text.splitlines()]
+    assert len(rows) == 1 and rows[0]["state"] == "completed"
+    assert "params" not in rows[0]

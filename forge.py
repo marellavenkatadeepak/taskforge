@@ -17,17 +17,29 @@ from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, model_validato
 from sqlalchemy import create_engine, text
 
 from handlers import run
+import operations as ops
 
-db = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True)
+db = create_engine(os.environ["DATABASE_URL"], pool_pre_ping=True, hide_parameters=True)
 cel = Celery("taskforge", broker=os.environ["BROKER"])
 cel.conf.update(
     task_acks_late=True,
     worker_prefetch_multiplier=1,
     broker_connection_retry_on_startup=True,
-    broker_transport_options={"queue_order_strategy": "priority"},
+    broker_transport_options={
+        "queue_order_strategy": "round_robin",
+        "max_retries": 1,
+        "socket_connect_timeout": 2,
+        "socket_timeout": 3,
+    },
     task_ignore_result=True,
 )
-api = FastAPI(title="TaskForge", root_path="")
+api = FastAPI(
+    title="TaskForge",
+    servers=[
+        {"url": "/api", "description": "Dashboard proxy"},
+        {"url": "/", "description": "Direct API"},
+    ],
+)
 now = time.time
 
 
@@ -68,6 +80,7 @@ def issue(c, user, label=None):
 
 @api.post("/register")
 def register(a: Account):
+    check(ops.registration, "Registration is closed", 403)
     with db.begin() as c:
         u = one(
             c,
@@ -76,6 +89,7 @@ def register(a: Account):
             p=PasswordHasher().hash(a.password),
         )
         check(u, "Already registered", 409)
+        ops.audit(c, u.id, "account.register")
     return {"ok": True}
 
 
@@ -89,17 +103,23 @@ def login(a: Account, response: Response):
         except VerifyMismatchError:
             raise HTTPException(401, "Invalid credentials")
         key = issue(c, u.id)
+        ops.audit(c, u.id, "session.login")
         response.set_cookie(
-            "session", key, httponly=True, samesite="strict", max_age=86400
+            "session",
+            key,
+            httponly=True,
+            secure=ops.production,
+            samesite="strict",
+            max_age=86400,
         )
-        return {"token": key}
+        return {"ok": True} if ops.production else {"token": key}
 
 
 def user(authorization: str = Header(""), session: str = Cookie("")):
     with db.begin() as c:
         u = one(
             c,
-            "select id,email,role,digest from users join tokens on owner=id where digest=:d and expires>:t",
+            "select id,email,role,preferences,digest,label from users join tokens on owner=id where digest=:d and expires>:t",
             d=digest(authorization.removeprefix("Bearer ") or session),
             t=now(),
         )
@@ -114,7 +134,8 @@ U = Depends(user)
 def logout(response: Response, u=U):
     with db.begin() as c:
         sql(c, "delete from tokens where digest=:d", d=u.digest)
-    response.delete_cookie("session")
+        ops.audit(c, u.id, "session.logout")
+    response.delete_cookie("session", secure=ops.production, samesite="strict")
 
 
 @api.get("/health")
@@ -151,6 +172,10 @@ class Job(BaseModel):
 
     @model_validator(mode="after")
     def valid(self):
+        if self.kind == "demo" and not ops.lab:
+            raise ValueError("Demo jobs disabled")
+        if "\\u0000" in self.model_dump_json():
+            raise ValueError("Null characters are unsupported")
         if len(json.dumps(self.params, allow_nan=False)) > 200000 or any(
             len(t) > 50 for t in self.tags
         ):
@@ -191,6 +216,16 @@ def event(c, j, state, detail=None):
 
 
 def create(c, o, a):
+    if a.key:
+        existing = one(c, "select * from jobs where owner=:o and idem=:k", o=o, k=a.key)
+        if existing:
+            check(
+                existing.spec == a.model_dump(mode="json"),
+                "Idempotency key reused with different input",
+                409,
+            )
+            return existing
+    ops.capacity(c, o, "jobs")
     j = secrets.token_hex(12)
     due = a.scheduled.timestamp() if a.scheduled else now()
     state = "scheduled" if due > now() else "created"
@@ -228,11 +263,27 @@ def submit(a: Job, u=U):
 
 
 @api.get("/jobs")
-def jobs(u=U, offset: int = 0):
+def jobs(
+    u=U,
+    offset: int = 0,
+    q: str = "",
+    state: str = "",
+    sort: Literal["recent", "oldest", "priority"] = "recent",
+):
+    check(len(q) <= 120, "Search term too long", 422)
+    order = {
+        "recent": "created desc",
+        "oldest": "created asc",
+        "priority": "priority desc,created desc",
+    }[sort]
     with db.begin() as c:
         return sql(
             c,
-            "select id,state,queue,priority,created,started,finished,worker,attempt,error,spec->>'name' as name,spec->>'kind' as kind from jobs where owner=:o order by created desc limit 100 offset :n",
+            "select id,state,queue,priority,created,started,finished,worker,attempt,error,spec->>'name' as name,spec->>'kind' as kind from jobs where owner=:o and (:s='' or state=:s) and (:q='' or strpos(lower(concat_ws(' ',spec->>'name',id,spec->>'kind',spec->>'tags')),lower(:q))>0) order by "
+            + order
+            + ",id limit 100 offset :n",
+            s=state,
+            q=q,
             o=u.id,
             n=max(offset, 0),
         ).all()
@@ -272,6 +323,15 @@ def beat(sender, **_):
             "insert into workers values(:n,:t,:t) on conflict(name) do update set last_seen=:t",
             n=name,
             t=now(),
+        )
+        mem, cpu = ops.sample()
+        sql(
+            c,
+            "insert into heartbeats values(:w,:t,:m,:cpu)",
+            w=name,
+            t=now(),
+            m=mem,
+            cpu=cpu,
         )
 
 
@@ -359,6 +419,11 @@ def execute(self, j):
 
 def tick():
     with db.begin() as c:
+        sql(
+            c,
+            "insert into dispatch_clock values(1,:t) on conflict(id) do update set ts=:t",
+            t=now(),
+        )
         advance(c)
         for r in sql(
             c,
@@ -375,14 +440,14 @@ def tick():
             )
         for r in sql(
             c,
-            """update jobs set state='queued',queued=:t where id in (select id from jobs where state in ('created','scheduled','retrying') and due<=:t order by priority desc,due limit 200 for update skip locked) returning id""",
+            """update jobs set state='queued',queued=:t where id in (select id from jobs where state in ('created','scheduled','retrying') and due<=:t order by due-priority*3,id limit 200 for update skip locked) returning id""",
             t=now(),
         ).all():
             event(c, r.id, "queued")
             sql(c, "insert into outbox values(:j,:t)", j=r.id, t=now())
         batch = sql(
             c,
-            """select j.id,j.queue,cast(spec->>'timeout' as int) as timeout from outbox b join jobs j on b.job=j.id join queues q on q.name=j.queue where not paused and b.available<=:t order by priority desc,queued limit 100 for update of b skip locked""",
+            """select j.id,j.queue,cast(spec->>'timeout' as int) as timeout from outbox b join jobs j on b.job=j.id join queues q on q.name=j.queue where not paused and b.available<=:t order by queued-priority*3,j.id limit 100 for update of b skip locked""",
             t=now(),
         ).all()
         if batch:
@@ -392,13 +457,24 @@ def tick():
                 ids=[r.id for r in batch],
                 t=now() + 60,
             )
-    for r in batch:
-        execute.apply_async(
-            args=[r.id],
-            queue=r.queue,
-            soft_time_limit=r.timeout,
-            time_limit=r.timeout + 3,
-        )
+    for idx, r in enumerate(batch):
+        try:
+            execute.apply_async(
+                args=[r.id],
+                queue=r.queue,
+                soft_time_limit=r.timeout,
+                time_limit=r.timeout + 3,
+                retry=False,
+            )
+        except Exception:
+            with db.begin() as c:
+                sql(
+                    c,
+                    "update outbox set available=:t where job=any(:ids)",
+                    ids=[x.id for x in batch[idx:]],
+                    t=now() + 2,
+                )
+            raise
     return len(batch)
 
 
@@ -409,6 +485,7 @@ def action(j: str, action: Literal["retry", "cancel"], u=U):
             c, "select * from jobs where id=:j and owner=:o for update", j=j, o=u.id
         )
         check(row)
+        ops.audit(c, u.id, "job." + action, j)
         if action == "retry":
             check(
                 row.state == "dead_letter", "Only exhausted jobs can be replayed", 409
@@ -447,10 +524,26 @@ limit = redis.Redis.from_url(
 @api.middleware("http")
 async def limits(request: Request, call_next):
     if request.url.path != "/health":
-        if int(request.headers.get("content-length", "0")) > 300000:
+        if request.method not in ("GET", "HEAD", "OPTIONS"):
+            if ops.production and request.headers.get("origin") not in (
+                None,
+                ops.origin,
+            ):
+                return JSONResponse({"detail": "Invalid origin"}, 403)
+            length = request.headers.get(
+                "content-length", "" if "transfer-encoding" in request.headers else "0"
+            )
+            if not length.isdigit() or len(length) > 10:
+                return JSONResponse({"detail": "Content length required"}, 411)
+        if request.method not in ("GET", "HEAD", "OPTIONS") and int(length) > 300000:
             return JSONResponse({"detail": "Too large"}, 413)
-        auth = request.url.path in ["/login", "/register"]
-        bucket = f"rate:{request.client.host}:{auth}:{int(now() / 60)}"
+        auth = request.url.path.rstrip("/") in ["/login", "/register"]
+        peer = (
+            request.headers.get("x-forge-ip", request.client.host)
+            if ops.production
+            else request.client.host
+        )
+        bucket = f"rate:{peer}:{auth}:{int(now() / 60)}"
         try:
             count = await asyncio.to_thread(
                 lambda: limit.pipeline().incr(bucket).expire(bucket, 65).execute()[0]
@@ -458,14 +551,47 @@ async def limits(request: Request, call_next):
             if count > (30 if auth else 5000):
                 return JSONResponse({"detail": "Slow down"}, 429)
         except redis.RedisError:
-            if auth:
+            if auth or ops.production:
                 return JSONResponse({"detail": "Sign in temporarily offline"}, 503)
-    return await call_next(request)
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @api.get("/me")
 def me(u=U):
-    return dict(email=u.email, role=u.role)
+    return dict(email=u.email, role=u.role, preferences=u.preferences, lab=ops.lab)
+
+
+@api.get("/capabilities")
+def capabilities():
+    return dict(register=ops.registration, lab=ops.lab)
+
+
+@api.put("/preferences")
+def prefs(p: ops.Preferences, u=U):
+    with db.begin() as c:
+        sql(
+            c,
+            "update users set preferences=cast(:p as jsonb) where id=:o",
+            p=p.model_dump_json(),
+            o=u.id,
+        )
+        return p
+
+
+@api.get("/audit")
+def audit_rows(u=U):
+    check(u.role == "admin" and u.label is None, "Administrator session required", 403)
+    with db.begin() as c:
+        return sql(c, "select * from audit_log order by id desc limit 200").all()
+
+
+@api.get("/workers/history")
+def history(u=U):
+    with db.begin() as c:
+        return sql(c, "select * from heartbeats order by ts desc limit 180").all()
 
 
 @api.get("/keys")
@@ -483,12 +609,17 @@ def keys(u=U):
 def key(label: str, u=U):
     check(0 < len(label) <= 60, "Invalid key name", 422)
     with db.begin() as c:
+        check(u.label is None, "Sign in to issue keys", 403)
+        ops.capacity(c, u.id, "keys")
+        ops.audit(c, u.id, "key.create")
         return {"token": issue(c, u.id, label)}
 
 
 @api.delete("/keys/{kid}")
 def revoke(kid: str, u=U):
+    check(u.label is None, "Sign in to revoke keys", 403)
     with db.begin() as c:
+        ops.audit(c, u.id, "key.revoke", kid[:16])
         sql(
             c,
             "delete from tokens where owner=:o and left(digest,16)=:k and label is not null",
@@ -499,8 +630,16 @@ def revoke(kid: str, u=U):
 
 @api.post("/queues/{name}")
 def pause(name: str, paused: bool, u=U):
-    check(u.role == "admin", "Operator permission required", 403)
+    check(u.role == "admin" and u.label is None, "Operator permission required", 403)
     with db.begin() as c:
+        ops.audit(c, u.id, "queue.pause" if paused else "queue.resume", name)
+        if not paused:
+            sql(
+                c,
+                "update outbox set available=:t where job in (select id from jobs where queue=:q)",
+                q=name,
+                t=now(),
+            )
         check(
             one(
                 c,
@@ -526,7 +665,7 @@ def stats(u=U):
         )
         nodes = sql(
             c,
-            """select w.name,w.last_seen,w.started,w.last_seen>:t-20 as online,count(*) filter(where state='running') as busy,count(*) filter(where state='completed') as done,count(*) filter(where state='dead_letter') as failed from workers w left join jobs j on j.worker=w.name and j.owner=:o group by w.name order by w.name""",
+            """select w.name,w.last_seen,w.started,(select rss_mb from heartbeats where worker=w.name order by ts desc limit 1) rss_mb,(select cpu_percent from heartbeats where worker=w.name order by ts desc limit 1) cpu_percent,w.last_seen>:t-20 as online,count(*) filter(where state='running') as busy,count(*) filter(where state='completed') as done,count(*) filter(where state='dead_letter') as failed from workers w left join jobs j on j.worker=w.name and j.owner=:o group by w.name order by w.name""",
             **base,
         ).all()
         queues = sql(
@@ -539,7 +678,34 @@ def stats(u=U):
             """select floor(finished/60) as minute,count(*) filter(where state='completed') as done,count(*) filter(where state='dead_letter') as failed from jobs where owner=:o and finished>:t-3600 group by 1 order by 1""",
             **base,
         ).all()
-        return dict(**totals, workers=nodes, queues=queues, trend=trend)
+        return dict(
+            **totals,
+            workers=nodes,
+            queues=queues,
+            trend=trend,
+            **ops.insights(c, u.id, base["t"]),
+        )
+
+
+@api.get("/export")
+def export_history(u=U):
+    # Keep the read snapshot in one thread and stream bounded batches without payloads.
+    def records():
+        with db.connect() as c:
+            query = text("""select id, spec->>'name' as name,spec->>'kind' as kind, state,queue,priority,
+                  created,queued,started,finished,worker,attempt,error
+                  from jobs where owner=:o order by created,id""")
+            with c.execution_options(yield_per=250).execute(query, {"o": u.id}) as rows:
+                for chunk in rows.mappings().partitions(250):
+                    yield "".join(json.dumps(dict(row)) + "\n" for row in chunk)
+
+    return StreamingResponse(
+        records(),
+        media_type="application/x-ndjson",
+        headers={
+            "Content-Disposition": 'attachment; filename="taskforge-history.ndjson"'
+        },
+    )
 
 
 @api.get("/stream")
@@ -555,7 +721,7 @@ async def stream(u=U):
                 return None
             return sql(
                 c,
-                "select e.id,job,e.state from events e join jobs j on j.id=e.job where j.owner=:o and e.id>:l order by e.id desc limit 20",
+                "select e.id,job,e.state,e.ts,j.worker,j.queue,j.spec->>'name' as name from events e join jobs j on j.id=e.job where j.owner=:o and e.id>:l order by e.id asc limit 200",
                 o=u.id,
                 l=last,
             ).all()
@@ -567,8 +733,8 @@ async def stream(u=U):
             if rows is None:
                 return
             if rows:
-                last = rows[0].id
-                yield "data: " + json.dumps([dict(r) for r in reversed(rows)]) + "\n\n"
+                last = rows[-1].id
+                yield "data: " + json.dumps([dict(r) for r in rows]) + "\n\n"
             else:
                 yield ": ping\n\n"
             await asyncio.sleep(1)
@@ -583,6 +749,7 @@ advance = install(api, lambda: db, U, Job, create, sql, one, check, event)
 
 @api.get("/metrics", include_in_schema=False)
 def metrics():
+    check(not ops.production)
     from prometheus_client import CollectorRegistry, Gauge, generate_latest
 
     reg = CollectorRegistry()
@@ -594,6 +761,22 @@ def metrics():
             one(
                 c, "select count(*) as n from workers where last_seen>:t", t=now() - 20
             ).n
+        )
+        Gauge(
+            "forge_scheduler_age_seconds", "Time since dispatch tick", registry=reg
+        ).set(
+            one(
+                c, "select coalesce(:t-max(ts),999) as age from dispatch_clock", t=now()
+            ).age
+        )
+        Gauge(
+            "forge_oldest_due_seconds", "Age of oldest unclaimed dispatch", registry=reg
+        ).set(
+            one(
+                c,
+                "select coalesce(:t-min(queued),0) as age from jobs where state='queued'",
+                t=now(),
+            ).age
         )
     return Response(generate_latest(reg), media_type="text/plain")
 
@@ -614,4 +797,3 @@ if __name__ == "__main__":
             except Exception:
                 logging.exception("Scheduler failure")
                 time.sleep(2)
-
