@@ -56,7 +56,7 @@ A prefetch multiplier of one limits how much work one consumer reserves ahead of
 
 ### 13. Does priority guarantee strict ordering?
 
-The scheduler prefers larger numeric priorities while selecting jobs. Once messages occupy different queues, concurrent consumers and already-running work affect start order. A continuous fast-queue backlog can starve batch work. Dedicated consumers or aging would address that.
+A priority point moves a job three seconds earlier in the scheduler ordering. Even priority nine has only a 27-second advantage over zero. Redis consumers rotate queues. Running jobs, pause controls and concurrent claims can still change start order, so priority is a preference.
 
 ### 14. What happens when a queue is paused?
 
@@ -120,7 +120,7 @@ The browser mainly receives change notifications and sends commands over REST. S
 
 ### 28. Can the dashboard reconstruct every event from the stream?
 
-No. A read returns at most the latest 20 new events. A large burst can move the cursor past older events. Treat the stream as a refresh signal. Use the job detail endpoint for complete per-job history and periodically reconcile summary counts.
+No. A read returns up to 200 events in ascending ID order. A transaction can allocate an ID before another transaction and commit later. Reconnection may replay rows. Treat the stream as a refresh signal. Use the job detail endpoint for complete per-job history and periodically reconcile summary counts.
 
 ### 29. What protects one user's records from another?
 

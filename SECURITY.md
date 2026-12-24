@@ -8,11 +8,13 @@ Use the repository's private vulnerability reporting channel if enabled. Otherwi
 
 ## Current controls and limits
 
-- Passwords use Argon2 through argon2-cffi. Registration lowercases email addresses. A session expires after 24 hours. Labeled developer keys expire after 90 days. PostgreSQL stores token digests. Treat the login JSON response as sensitive even though the session cookie is HttpOnly and SameSite Strict.
-- An Authorization header takes precedence over the cookie. Logout deletes the credential used for that request. Revoke developer keys by the identifier returned by `GET /keys`. Review all remaining keys after credential loss. A valid developer key has the owner's authority, including key creation.
+- Passwords use Argon2 through argon2-cffi. Registration lowercases email addresses. A session expires after 24 hours. Labeled developer keys expire after 90 days. PostgreSQL stores token digests. Development login returns a raw credential. Secure staging omits it from JSON and marks the HttpOnly SameSite Strict cookie Secure.
+- An Authorization header takes precedence over the cookie. Logout deletes the credential used for that request. Revoke developer keys by the identifier returned by `GET /keys`. Review all remaining keys after credential loss. Only a signed-in session can create or revoke keys. Queue controls and audit reads require an administrator session. A key still grants broad access to account jobs.
 - Job reads, cancellation and replay check the owner. Queue pause affects all tenants and requires an admin. Worker names, heartbeat times and queue metadata are shared. Operator-level isolation needs further review.
-- The middleware applies IP buckets per minute, 30 for login and registration together and 5,000 for other paths except health. Redis failure blocks new authentication but leaves other requests without counter enforcement. Configure a trusted proxy chain before relying on apparent client IPs.
+- The middleware applies IP buckets per minute, 30 for login and registration together and 5,000 for other paths except health. In development, Redis failure blocks new authentication and allows existing sessions to use the durable queue. Secure mode fails closed on rate-limit errors except health probes. Configure a trusted proxy chain before relying on apparent client IPs.
 - The registered handlers accept data. No handler evaluates submitted programs or fetches arbitrary URLs. The input model bounds serialized parameters, and thumbnails accept only JPEG or PNG up to four million pixels. Validate the full body at ingress because a Content-Length check alone cannot bound streamed requests.
+
+[HTTPS staging](STAGING.md) separates runtime and owner roles, disables registration and the lab, and limits access to Caddy. Staging defaults to loopback.
 
 ## Before exposing any instance
 
