@@ -1,0 +1,23 @@
+groups:
+  - name: taskforge
+    rules:
+      - alert: TaskForgeTargetDown
+        expr: up{job="taskforge"} == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations: {summary: "API metrics unavailable for a minute"}
+      - alert: NoWorkers
+        expr: forge_workers == 0
+        for: 30s
+        labels: {severity: critical}
+        annotations: {summary: "No worker has a recent heartbeat"}
+      - alert: StalledScheduler
+        expr: forge_scheduler_age_seconds > 30
+        for: 30s
+        labels: {severity: critical}
+        annotations: {summary: "Scheduler has stopped committing"}
+      - alert: QueueDelay
+        expr: forge_oldest_due_seconds > 120
+        for: 2m
+        labels: {severity: warning}
+        annotations: {summary: "Oldest queued job has waited over two minutes"}

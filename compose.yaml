@@ -5,7 +5,7 @@ x-app: &app
   environment:
     DATABASE_URL: postgresql+psycopg://forge:${POSTGRES_PASSWORD:-localdev}@db/forge
     BROKER: redis://broker:6379/0
-    LAB: ${LAB:-0}
+    LAB: ${LAB:-1}
   depends_on:
     db: {condition: service_healthy}
     broker: {condition: service_healthy}
@@ -16,6 +16,7 @@ services:
     environment:
       POSTGRES_USER: forge
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-localdev}
+    restart: unless-stopped
     volumes: [data:/var/lib/postgresql/data]
     healthcheck:
       test: ["CMD","pg_isready","-U","forge"]
@@ -23,6 +24,7 @@ services:
       retries: 20
   broker:
     image: redis:7-alpine
+    restart: unless-stopped
     healthcheck:
       test: ["CMD","redis-cli","ping"]
       interval: 3s
@@ -33,6 +35,7 @@ services:
     healthcheck:
       test: ["CMD","python","-c","import urllib.request as u;u.urlopen('http://localhost:8000/health')"]
       interval: 5s
+      start_period: 30s
       retries: 15
   worker:
     <<: *app
@@ -49,6 +52,7 @@ services:
       api: {condition: service_healthy}
     command: python forge.py tick
   web:
+    restart: unless-stopped
     build: web
     ports: ['127.0.0.1:3123:3000']
     depends_on:
@@ -56,15 +60,12 @@ services:
   prometheus:
     profiles: [monitoring]
     image: prom/prometheus:v3.5.0
-    volumes: [./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro]
+    volumes: [./monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro, ./monitoring/alerts.yml:/etc/prometheus/alerts.yml:ro]
     ports: ["127.0.0.1:9090:9090"]
   grafana:
     profiles: [monitoring]
     image: grafana/grafana:12.1.1
-    volumes: [./monitoring/source.yaml:/etc/grafana/provisioning/datasources/source.yaml:ro]
+    volumes: [./monitoring/source.yaml:/etc/grafana/provisioning/datasources/source.yaml:ro, ./monitoring/dashboard.yaml:/etc/grafana/provisioning/dashboards/taskforge.yaml:ro, ./monitoring/dashboard.json:/etc/grafana/taskforge/dashboard.json:ro]
     ports: ["127.0.0.1:3100:3000"]
 volumes:
   data:
-
-
-
