@@ -33,3 +33,9 @@ Use the demo handler with {"seconds":5}, timeout 1 and retries 0 to exercise dea
 ## Independent submission check
 
 The k6 workload passed 100 of 100 HTTP checks with five virtual users and no HTTP errors. The driver targeted api on port 8000 from the internal Compose network. A subsequent API read showed all 100 completed and zero dead letters. The temporary key was revoked. This is a separate test from the 1,000-job latency measurements.
+
+## Broker interruption · 24 December 2026
+
+In the isolated development Compose project, the driver submitted 30 text jobs, stopped Redis, submitted another 50 using an existing session and then started Redis before submitting 20 more. The driver observed all 100 distinct IDs as completed 7.59 seconds after broker start, with 100 attempts, zero dead letters and a correct sample output. This includes the final 20 submissions and polling. It is one run. The secure profile fails closed while its rate limiter is unavailable.
+
+Use the broker drill instructions in [STAGING.md](STAGING.md#monitoring-and-drills). The default priority ordering now ages jobs and consumers rotate queues. The earlier scaling trials predate those changes.

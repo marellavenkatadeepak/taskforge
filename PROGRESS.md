@@ -1,24 +1,26 @@
-# TaskForge progress · 23 December 2026
+# TaskForge progress · 24 December 2026
 
-## Verified
+## Deployment
 
-- Milestone 1 complete locally. Docker Desktop runs the web console, FastAPI, Redis, PostgreSQL, scheduler and three Celery workers. A submitted job returns a stored result.
-- Milestone 2 core verified. Separate accounts, tokens, duplicate protection, backoff, timeouts, retries, cancellation and dead letters. In a worker kill drill a second container completed the job in 29.09 seconds from interruption. The first worker was restarted.
-- Milestone 3 working preview. Browser walkthrough submitted a job and opened all nine views. Live metrics, timelines, cron scheduling, pause, preview, history and SSE invalidation implemented. A stale worker list distorted the first screenshot, so Overview now lists only online nodes.
-- Milestone 4 partial. A four-node fork and join completed on real workers. React Flow validates connections. Python SDK, event view, simple statistics and local CLI failure drill present.
-- Milestone 5 partial. Six Pytest tests, 89% statement coverage across forge, advanced and handlers. First run had two failures due to database binding in test fixtures. Corrected the binding and paused the accidental test schedule. Real Celery smoke test, TypeScript checks, Python F lint, production builds and browser navigation passed. See BENCHMARKS.md for limitations.
+- [Public browser demo](https://marellavenkatadeepak.github.io/taskforge/) runs text analysis and numerical aggregation with one to five Web Workers. Input remains local. The scaling measurements, screenshots and recovery timeline are from separate Docker runs. Verified in Chrome at 390 and 1440 pixels.
+- The developer stack exposes the [console](http://127.0.0.1:3123) and [API](http://127.0.0.1:8123/docs) on loopback. Three Celery containers, PostgreSQL, Redis and the scheduler passed smoke testing. In the monitoring profile, Grafana loaded the dashboard and all four Prometheus alert rules evaluated successfully.
+- The isolated HTTPS deployment passed a local CA check, session and route restrictions, result retrieval, logout and a database restore rehearsal. See [deployment](DEPLOYMENT.md). No internet-facing cluster is provisioned.
 
-- Additional checks passed. The Python SDK retrieved a real aggregation result. k6 submitted 100 jobs and all completed. Prometheus returned three active workers. Grafana registered the TaskForge data source and passed its database health check on retry. A duplicate table plugin registration was logged. The optional monitoring services were stopped after testing.
-- The [recorded demo](https://marellavenkatadeepak.github.io/taskforge/) passed Chrome checks at 1440 and 390 pixels.
+## Verified features
 
-## Next work in order
+1. The API commits job creation and the scheduler writes dispatch intent atomically with the queued transition. At-least-once delivery, attempt fencing, retries, timeouts, cancellation and dead letters are exercised by tests.
+2. A worker-loss drill recovered in 29.09 seconds. The separate Redis outage drill accepted 50 jobs while offline in development mode. All 100 jobs completed 7.59 seconds after the restart command returned, with zero dead letters and 100 attempts. Production deliberately fails closed for requests requiring Redis rate limits.
+3. The console includes server-side filters and ordering, full history export, persistent preferences, account-scoped event views, telemetry, a bounded local lab, queue controls and scheduling. Worker CPU is relative to one core. RSS sums processes and can double-count shared pages.
+4. Graph editing supports typed inputs through direct dependencies. Browser verification observed a batch result consumed by an aggregate job returning 78. Invalid bindings fail the node. Additional checks covered a four-node fork and join, cyclic graphs and failure conditions.
+5. Eleven integration and unit tests passed. [Coverage](COVERAGE.txt) is 89% over five backend modules. The Playwright walkthrough includes the streaming proxy and mobile navigation. A Starlette test-client deprecation warning remains. [Benchmark conditions](BENCHMARKS.md) distinguish single-trial local results from capacity estimates.
 
-1. Activate the local GitHub Actions workflow with an account authorized to write workflows. Verify the first hosted run. Add a provisioned Grafana dashboard and alerts.
-2. Add explicit heartbeat history, operator audit rows, retention tooling, per-user quotas, production TLS and cookie configuration. Separate the database maintenance role. Validate a Redis outage and reconnection under sustained load.
-3. Add server-side search, cross-page sorting, notification preferences, richer timeline and worker resource statistics. Extend the compact sign-in page and the event view into the full interactive architecture tour. Current UI uses custom Tailwind controls in place of a complete shadcn component set.
-4. Add typed workflow output bindings, more accessible node editing, in-console sandbox controls, latency histograms, trend estimates and repeatable worker scaling trials. Current conditions test upstream success or failure only.
-5. The public recorded walkthrough is available. Persistent compute remains pending. Do not expose the local demo or the engine socket. Re-evaluate persistent compute using DEPLOYMENT.md.
+## Remaining work
+
+- The verified GitHub CLI lacks workflow scope. The workflow is present locally only. Activate it and verify a hosted run once authorized.
+- Secure staging is for one trusted machine. Persistent hosting still needs a funded or eligible free host, domain, trusted certificate and operational monitoring. No external alert receiver is configured. Keep the demo and production databases separate.
+- Test longer sustained loads, concurrent schedulers, schema rollback from backups, DST transitions and additional alert conditions. Add account recovery, fine-grained key scopes, retention scheduling and broader tenant isolation before public multi-user use.
+- The UI uses custom Tailwind components. Analytics are descriptive, and the queue estimate assumes the most recent five-minute completion rate continues.
 
 ## Resume
 
-Run `docker compose ps` from the repository root. Start missing services with `docker compose up --build -d`. Run `python smoke.py` and the coverage command in README.md before modifying dispatch. Use a fresh demo account for UI captures. No paid infrastructure is required for the local edition.
+Run `docker compose --profile monitoring up --build -d --wait`, then `python smoke.py`. Use `python browser.py` with CAPTURE_DIR outside the checkout to avoid replacing public captures. Never publish private environment files or screenshots without a review.

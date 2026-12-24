@@ -75,7 +75,20 @@ Flows accept 1–50 nodes. Python's topological sorter rejects cycles before per
 | failure | At least one dependency was cancelled or reached dead letter. |
 | always | All dependencies are terminal, including skipped ones. |
 
-Ineligible nodes become skipped. A successful failure handler does not erase the original failure. Flow cancellation closes outstanding jobs. Edges control ordering only. Templates have independent payloads, so a downstream report does not automatically consume an upstream result.
+Ineligible nodes become skipped. A successful failure handler does not erase the original failure. Flow cancellation closes outstanding jobs. Data moves only through an explicit mapping.
+
+### Output bindings
+
+Submit this JSON to POST /flows. The batch handler returns two partial sums. The aggregate handler validates that output as a numeric array and returns a total of 78.
+
+```json
+{"nodes":[
+ {"id":"a","job":{"name":"Partial sums","kind":"batch","params":{"values":[1,2,3,4,5,6,7,8,9,10,11,12]}}},
+ {"id":"b","needs":["a"],"job":{"name":"Combine","kind":"aggregate","params":{"values":[0]}},"bindings":{"values":{"node":"a","field":""}}}
+]}
+```
+
+The template must pass initial validation including a sample target parameter. An empty field copies the whole result. A named field reads one top-level value. Missing output or failed validation leaves the child in dead letter with an error. Sources must be immediate parents in the same graph. The dispatcher defers quota-limited graphs, pauses invalid schedule templates and records the pause in the audit log.
 
 ## Entity relationships
 
@@ -100,10 +113,10 @@ erDiagram
     FLOW_NODES ||--o{ FLOW_EDGES : child
 ```
 
-The job JSONB specification preserves type-specific input. Indexed columns support owner timelines and due scans. Separate result rows keep large binary representations out of list responses. Attempts retain history even when the job's current timestamps change. Tokens share a table for sessions and developer keys. Workers retain the latest heartbeat. Job events are lifecycle records, not a comprehensive operator audit log.
+The job JSONB specification preserves type-specific input. Indexed columns support owner timelines and due scans. Separate result rows keep large binary representations out of list responses. Attempts retain history even when the job's current timestamps change. Tokens share a table for sessions and developer keys. Workers retain the latest heartbeat and a separate heartbeats table records RSS and CPU samples. Audit rows cover sessions, key changes, queue changes and job, schedule and flow operations. They do not include every read. A single dispatch_clock row records scheduler health.
 
 ## Read model and limits
 
-The stream polls PostgreSQL roughly once per second per subscriber and sends at most the newest 20 events per read. Bursts can skip events. Refresh job detail for the authoritative timeline. Stats count the caller's jobs while worker availability is global. Dashboard duration uses the final attempt whereas the benchmark measures creation through completion. A retry can therefore increase benchmark latency without moving dashboard execution time by the same amount.
+The stream polls PostgreSQL each second per subscriber and reads up to 200 ascending event IDs. The dashboard keeps the latest 100. A reconnect can replay events, and concurrent commits can be seen out of order. Refresh job detail for the authoritative timeline. Stats count the caller's jobs while worker availability is global. Dashboard duration uses the final attempt whereas the benchmark measures creation through completion. A retry can therefore increase benchmark latency without moving dashboard execution time by the same amount.
 
-Data stays in the database until explicitly removed. Before a long-running installation, define an owner-approved retention period, export needed history and purge expired tokens and terminal records in dependency order. Preserve deduplication keys for the full client retry window. Automatic retention and complete audit trails remain operational gaps.
+The maintenance CLI previews bounded batches of terminal records, expired tokens, old audit records and heartbeat history. Apply only after a backup and after the client retry window. Pruning job rows releases their idempotency keys. See [maintenance](STAGING.md#recovery-and-retention).

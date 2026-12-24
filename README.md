@@ -4,11 +4,13 @@
 
 Submit a job, see which worker claimed it and follow each attempt through to a result or a dead letter. TaskForge is a locally tested development platform. The default stack runs three independent Celery containers.
 
-[Explore the recorded demo](https://marellavenkatadeepak.github.io/taskforge/) · Compare worker counts, inspect the recovery timeline and view mobile and desktop captures. The public site runs without a backend.
+[Run the interactive browser demo](https://marellavenkatadeepak.github.io/taskforge/) · Try word counting or numerical aggregation with one to five browser workers. The separate Docker benchmarks and screenshots are recorded. For persistent jobs and distributed workers, run Compose locally.
 
 ![TaskForge local demo with actual worker activity](dashboard.png)
 
 [Mobile screenshot](mobile.png) · [Architecture and ER diagram](ARCHITECTURE.md) · [Measurements](BENCHMARKS.md) · [Interview guide](INTERVIEW_PREPARATION.md) · [Progress](PROGRESS.md)
+
+[HTTPS staging guide](STAGING.md) · [Deployment options](DEPLOYMENT.md)
 
 ## Start locally
 
@@ -67,7 +69,7 @@ The queue transition and outbox insert commit together. Redis can deliver more t
 ## Checks and operations
 
 ```sh
-docker compose run --rm -e COVERAGE_FILE=/tmp/.coverage api python -m pytest -p no:cacheprovider --cov=forge --cov=handlers --cov=advanced test_forge.py
+docker compose run --rm -e COVERAGE_FILE=/tmp/.coverage api python -m pytest -p no:cacheprovider --cov=forge --cov=handlers --cov=advanced --cov=operations --cov=retention test_forge.py
 python smoke.py
 python bench.py 100
 docker compose --profile monitoring up -d
@@ -75,8 +77,6 @@ docker compose --profile monitoring up -d
 
 Host smoke and benchmark scripts require HTTPX. Install Playwright and its Chromium browser to run `python browser.py`. Prometheus uses port 9090 and Grafana uses 3100 with a preconfigured data source. Query forge_jobs or forge_workers. Queue pause requires an admin. For a disposable local operator, use `docker compose exec db psql -U forge` and update only your own test user with `UPDATE users SET role='admin' WHERE email='operator@example.invalid';`.
 
-[Six tests passed with 89% coverage](COVERAGE.txt). Three containers completed 1,000 lightweight jobs at 79.93 jobs/s in one local run. See [benchmarks and recovery limitations](BENCHMARKS.md). A four-node fork and join was tested through real workers. Dependencies gate execution and do not transfer output between nodes. Search, sorting and export operate on one page. No public backend deployment is claimed.
+[Eleven tests passed with 89% coverage](COVERAGE.txt). Three containers completed 1,000 lightweight jobs at 79.93 jobs/s in one local run. See [benchmarks and recovery limitations](BENCHMARKS.md). A four-node fork and join was tested through real workers. Direct dependencies can pass full results or named fields into a child. See the [binding example](ARCHITECTURE.md#output-bindings). The jobs API searches and sorts across all pages. Export one page as JSON or the full account history as streaming NDJSON. Public visitors use browser workers. The complete distributed system was tested on local HTTP and HTTPS stacks.
 
 [Development](DEVELOPMENT.md) · [Deployment](DEPLOYMENT.md) · [Contributing](CONTRIBUTING.md) · [Changes](CHANGELOG.md)
-
-
