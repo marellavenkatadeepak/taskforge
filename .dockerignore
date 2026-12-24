@@ -10,3 +10,5 @@ __pycache__
 secrets/
 .github/
 .ruff_cache/
+dist/
+site/

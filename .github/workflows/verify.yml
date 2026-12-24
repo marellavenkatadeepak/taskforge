@@ -1,27 +1,76 @@
-name: Verify TaskForge
-on: [push, pull_request]
+name: TaskForge
+on:
+  push:
+    branches: [main, ci/delivery]
+  pull_request:
+  workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: taskforge-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 jobs:
-  local-stack:
+  verify:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
         with:
           python-version: "3.12"
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: "22"
       - run: pip install ruff httpx playwright
       - run: ruff check --select F *.py
       - run: npm ci && npm test
         working-directory: web
-      - run: docker compose up -d --build --wait
-      - run: docker compose run --rm -e COVERAGE_FILE=/tmp/.coverage api python -m pytest -p no:cacheprovider --cov=forge --cov=advanced --cov=handlers --cov-fail-under=80 test_forge.py
+      - run: docker compose build api web
+      - run: docker compose up --no-build -d --wait --wait-timeout 150
+      - run: docker compose run --rm --no-deps -e COVERAGE_FILE=/tmp/.coverage api python -m pytest -q -p no:cacheprovider --cov=forge --cov=advanced --cov=handlers --cov=operations --cov=retention --cov-fail-under=80 test_forge.py
       - run: python smoke.py
       - run: python -m playwright install --with-deps chromium
-      - run: python browser.py
+      - run: CAPTURE_DIR="$RUNNER_TEMP/captures" python browser.py
+      - run: python check_site.py
       - if: always()
         run: docker compose down
+      - uses: actions/upload-pages-artifact@v5.0.1
+        if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        with:
+          path: dist
+  staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: "3.12"
+      - run: pip install httpx
+      - run: python secure_env.py "$RUNNER_TEMP/stage.env"
+      - run: |
+          docker compose --env-file "$RUNNER_TEMP/stage.env" -f compose.secure.yaml build api web
+          docker compose --env-file "$RUNNER_TEMP/stage.env" -f compose.secure.yaml up --no-build -d --wait --wait-timeout 150
+          python secure_smoke.py "$RUNNER_TEMP/stage.env"
+      - if: always()
+        run: docker compose --env-file "$RUNNER_TEMP/stage.env" -f compose.secure.yaml down
+  deploy:
+    needs: [verify, staging]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - id: publish
+        uses: actions/deploy-pages@v5.0.1
+      - name: Check public release
+        run: curl -fsSL --retry 5 --retry-all-errors "https://marellavenkatadeepak.github.io/taskforge/revision.txt" | grep -Fx "$GITHUB_SHA"

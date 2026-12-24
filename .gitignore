@@ -14,3 +14,4 @@ test-results/
 *.key
 *.dump
 secrets/
+/dist/
