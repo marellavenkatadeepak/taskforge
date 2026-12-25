@@ -289,3 +289,22 @@ def test_export_and_disabled_template(app, monkeypatch):
     rows = [json.loads(line) for line in app.get("/export").text.splitlines()]
     assert len(rows) == 1 and rows[0]["state"] == "completed"
     assert "params" not in rows[0]
+
+
+def test_readiness(app, monkeypatch):
+    assert app.get("/ready").status_code == 503
+    with f.db.begin() as c:
+        f.sql(c, "insert into dispatch_clock values(1,:t)", t=f.now())
+        f.sql(c, "insert into workers values('worker',:t,:t)", t=f.now())
+    assert app.get("/ready").json()["ok"] is True
+    with f.db.begin() as c:
+        f.sql(c, "update workers set last_seen=0")
+    assert app.get("/ready").status_code == 503
+    with f.db.begin() as c:
+        f.sql(c, "update workers set last_seen=:t", t=f.now())
+        f.sql(c, "update dispatch_clock set ts=0")
+    assert app.get("/ready").status_code == 503
+    with f.db.begin() as c:
+        f.sql(c, "update dispatch_clock set ts=:t", t=f.now())
+    monkeypatch.setattr(f.limit, "ping", lambda: False)
+    assert app.get("/ready").status_code == 503

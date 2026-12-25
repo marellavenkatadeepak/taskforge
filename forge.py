@@ -138,6 +138,40 @@ def logout(response: Response, u=U):
     response.delete_cookie("session", secure=ops.production, samesite="strict")
 
 
+@api.get("/", include_in_schema=False)
+def overview():
+    return {
+        "service": "TaskForge",
+        "docs": "/docs",
+        "readiness": "/ready",
+        "access": "Invite only" if ops.production else "Development",
+    }
+
+
+@api.get("/ready")
+def ready():
+    try:
+        with db.begin() as c:
+            status = one(
+                c,
+                """select
+              exists(select 1 from dispatch_clock where ts>:cut) as scheduler,
+              exists(select 1 from workers where last_seen>:cut) as worker""",
+                cut=now() - 25,
+            )
+        if status.scheduler and status.worker and limit.ping():
+            return {
+                "ok": True,
+                "database": True,
+                "broker": True,
+                "scheduler": True,
+                "worker": True,
+            }
+    except Exception:
+        pass
+    return JSONResponse({"ok": False}, status_code=503)
+
+
 @api.get("/health")
 def health():
     with db.begin() as c:
@@ -540,7 +574,7 @@ async def limits(request: Request, call_next):
         auth = request.url.path.rstrip("/") in ["/login", "/register"]
         peer = (
             request.headers.get("x-forge-ip", request.client.host)
-            if ops.production
+            if ops.production and os.getenv("FORGE_COMPACT") != "1"
             else request.client.host
         )
         bucket = f"rate:{peer}:{auth}:{int(now() / 60)}"
@@ -793,7 +827,7 @@ if __name__ == "__main__":
         while True:
             try:
                 if tick() < 100:
-                    time.sleep(0.25)
+                    time.sleep(1 if os.getenv("FORGE_COMPACT") == "1" else 0.25)
             except Exception:
                 logging.exception("Scheduler failure")
                 time.sleep(2)

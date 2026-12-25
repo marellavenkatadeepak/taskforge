@@ -35,3 +35,11 @@ Run these checks with Python, Playwright and Chromium installed. Set CHANNEL=chr
     python check_site.py https://marellavenkatadeepak.github.io/taskforge/
 
 For rollback, revert the faulty change through a reviewed commit on main. Verify the new revision and run the public check again. The previous gh-pages branch remains available as a fallback snapshot. The release never exposes the Docker API, database, worker network or private staging host.
+
+## Single-instance demo backend
+
+The compact container runs FastAPI, the scheduler, one Celery consumer and a loopback-only Redis broker. PostgreSQL lives outside the container. In a local 0.1 CPU, 512 MiB test, the application authenticated a private member, completed a text job, denied audit access and invalidated the session on logout. The measured post-test memory was about 259 MiB. This is a functional check under a small resource budget, not a throughput benchmark.
+
+Use the root Dockerfile with FORGE_COMPACT=1. Mount a file named taskforge-db at /etc/secrets/taskforge-db containing only the restricted forge_runtime SQLAlchemy URI with certificate verification enabled. Migrate separately with the owner role and provision members privately. Set PUBLIC_ORIGIN to the HTTPS address unless Render supplies RENDER_EXTERNAL_URL. Use /ready for service health and /docs for API discovery. Registration, failure injection and public metrics are disabled. Keep the owner credential off the service.
+
+Free web instances can sleep. Due work resumes on wake and local broker contents disappear on restart. PostgreSQL stores job state and the dispatch outbox. Never run two independent compact instances against the same database. The single-instance mode shares rate limits across proxy traffic, so avoid load tests on the hosted demo. Keep the development Compose stack for benchmarks. Check free compute quotas regularly and suspend the demo if continuous traffic approaches the allowance.
