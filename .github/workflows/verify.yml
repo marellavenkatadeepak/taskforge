@@ -33,7 +33,7 @@ jobs:
       - run: python smoke.py
       - run: python -m playwright install --with-deps chromium
       - run: CAPTURE_DIR="$RUNNER_TEMP/captures" python browser.py
-      - run: python check_site.py
+      - run: SITE_OUTPUT=dist python check_site.py
       - if: always()
         run: docker compose down
       - uses: actions/upload-pages-artifact@v5.0.1
@@ -73,4 +73,11 @@ jobs:
       - id: publish
         uses: actions/deploy-pages@v5.0.1
       - name: Check public release
-        run: curl -fsSL --retry 5 --retry-all-errors "https://marellavenkatadeepak.github.io/taskforge/revision.txt" | grep -Fx "$GITHUB_SHA"
+        run: |
+          for attempt in {1..12}; do
+            if curl -fsSL --max-time 15 "https://marellavenkatadeepak.github.io/taskforge/revision.txt?sha=$GITHUB_SHA&try=$attempt" | grep -Fx "$GITHUB_SHA"; then
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1

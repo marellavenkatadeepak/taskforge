@@ -1,4 +1,4 @@
-# TaskForge progress · 24 December 2026
+# TaskForge progress · 25 December 2026
 
 ## Deployment
 
@@ -16,7 +16,7 @@
 
 ## Remaining work
 
-- The verified GitHub CLI lacks workflow scope. The workflow is present locally only. Activate it and verify a hosted run once authorized.
+- [Hosted checks](https://github.com/marellavenkatadeepak/taskforge/actions/runs/51605204673) passed for both stacks. The [delivery workflow](.github/workflows/verify.yml) gates Pages releases on both jobs.
 - Secure staging is for one trusted machine. Persistent hosting still needs a funded or eligible free host, domain, trusted certificate and operational monitoring. No external alert receiver is configured. Keep the demo and production databases separate.
 - Test longer sustained loads, concurrent schedulers, schema rollback from backups, DST transitions and additional alert conditions. Add account recovery, fine-grained key scopes, retention scheduling and broader tenant isolation before public multi-user use.
 - The UI uses custom Tailwind components. Analytics are descriptive, and the queue estimate assumes the most recent five-minute completion rate continues.

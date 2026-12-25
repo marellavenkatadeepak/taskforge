@@ -1,5 +1,7 @@
 # TaskForge
 
+[![TaskForge CI and deployment](https://github.com/marellavenkatadeepak/taskforge/actions/workflows/verify.yml/badge.svg?branch=main)](https://github.com/marellavenkatadeepak/taskforge/actions/workflows/verify.yml)
+
 **Distributed jobs. Reliable execution. Real-time visibility.**
 
 Submit a job, see which worker claimed it and follow each attempt through to a result or a dead letter. TaskForge is a locally tested development platform. The default stack runs three independent Celery containers.
