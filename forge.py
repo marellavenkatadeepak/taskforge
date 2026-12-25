@@ -35,7 +35,9 @@ cel.conf.update(
 )
 api = FastAPI(
     title="TaskForge",
-    servers=[
+    servers=[{"url": "/", "description": "Hosted API"}]
+    if os.getenv("FORGE_COMPACT") == "1"
+    else [
         {"url": "/api", "description": "Dashboard proxy"},
         {"url": "/", "description": "Direct API"},
     ],

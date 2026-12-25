@@ -1,6 +1,6 @@
 # Deployment decision
 
-**Use Docker Compose locally.** The [interactive demo](https://marellavenkatadeepak.github.io/taskforge/) uses browser workers on GitHub Pages. The [separate HTTPS stack](STAGING.md) runs the full API and workers on one private host. Chrome checks returned HTTP 200 on desktop and mobile and exercised the worker selector, architecture and screenshot switches. The API remains local. The scheduler must run even when nobody has the dashboard open. A sleeping API host leaves no process to advance scheduled jobs, retry failures or detect lost heartbeats unless those responsibilities run elsewhere.
+**Use Docker Compose locally.** The [interactive demo](https://marellavenkatadeepak.github.io/taskforge/) uses browser workers on GitHub Pages. The [separate HTTPS stack](STAGING.md) runs the full API and workers on one private host. Chrome checks returned HTTP 200 on desktop and mobile and exercised the worker selector, architecture and screenshot switches. The [hosted API](https://taskforge-mvd.onrender.com/docs) runs FastAPI, Redis, a scheduler and one Celery worker on Render Free with Neon PostgreSQL. [Check all four dependencies](https://taskforge-mvd.onrender.com/ready). Jobs require a private account. The service sleeps after inactivity and scheduled work can run late. The browser sandbox remains independent. The scheduler must run even when nobody has the dashboard open. A sleeping API host leaves no process to advance scheduled jobs, retry failures or detect lost heartbeats unless those responsibilities run elsewhere.
 
 ## Free-tier assessment · 23 December 2026
 
@@ -34,7 +34,7 @@ Run these checks with Python, Playwright and Chromium installed. Set CHANNEL=chr
     python check_site.py
     python check_site.py https://marellavenkatadeepak.github.io/taskforge/
 
-For rollback, revert the faulty change through a reviewed commit on main. Verify the new revision and run the public check again. The previous gh-pages branch remains available as a fallback snapshot. The release never exposes the Docker API, database, worker network or private staging host.
+For rollback, revert the faulty change through a reviewed commit on main. Verify the new revision and run the public check again. The previous gh-pages branch remains available as a fallback snapshot. The Pages release never exposes the Docker API, database, worker network or private staging host. Render tracks main separately with After CI Checks Pass enabled. Confirm the live deploy SHA and /ready before considering a release complete.
 
 ## Single-instance demo backend
 

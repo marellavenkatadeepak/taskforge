@@ -1,6 +1,6 @@
 # Security policy
 
-TaskForge is a local development system. Use synthetic inputs and disposable accounts. Do not publish the Compose services through a tunnel. Only run controlled failure experiments on isolated infrastructure you own.
+TaskForge has a local development stack and an invite-only hosted demonstration. Use synthetic inputs and disposable accounts. Do not publish the Compose services through a tunnel. Only run controlled failure experiments on isolated infrastructure you own.
 
 ## Report a vulnerability
 

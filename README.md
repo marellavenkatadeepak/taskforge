@@ -6,6 +6,8 @@
 
 Submit a job, see which worker claimed it and follow each attempt through to a result or a dead letter. TaskForge is a locally tested development platform. The default stack runs three independent Celery containers.
 
+The [hosted API](https://taskforge-mvd.onrender.com/docs) runs FastAPI, Redis, a scheduler and one Celery worker on Render Free with Neon PostgreSQL. [Check all four dependencies](https://taskforge-mvd.onrender.com/ready). Jobs require a private account. The service sleeps after inactivity and scheduled work can run late. The browser sandbox remains independent.
+
 [Run the interactive browser demo](https://marellavenkatadeepak.github.io/taskforge/) · Try word counting or numerical aggregation with one to five browser workers. The separate Docker benchmarks and screenshots are recorded. For persistent jobs and distributed workers, run Compose locally.
 
 ![TaskForge local demo with actual worker activity](dashboard.png)
@@ -79,6 +81,6 @@ docker compose --profile monitoring up -d
 
 Host smoke and benchmark scripts require HTTPX. Install Playwright and its Chromium browser to run `python browser.py`. Prometheus uses port 9090 and Grafana uses 3100 with a preconfigured data source. Query forge_jobs or forge_workers. Queue pause requires an admin. For a disposable local operator, use `docker compose exec db psql -U forge` and update only your own test user with `UPDATE users SET role='admin' WHERE email='operator@example.invalid';`.
 
-[Eleven tests passed with 89% coverage](COVERAGE.txt). Three containers completed 1,000 lightweight jobs at 79.93 jobs/s in one local run. See [benchmarks and recovery limitations](BENCHMARKS.md). A four-node fork and join was tested through real workers. Direct dependencies can pass full results or named fields into a child. See the [binding example](ARCHITECTURE.md#output-bindings). The jobs API searches and sorts across all pages. Export one page as JSON or the full account history as streaming NDJSON. Public visitors use browser workers. The complete distributed system was tested on local HTTP and HTTPS stacks.
+[Twelve tests passed with 89% coverage](COVERAGE.txt). Three containers completed 1,000 lightweight jobs at 79.93 jobs/s in one local run. See [benchmarks and recovery limitations](BENCHMARKS.md). A four-node fork and join was tested through real workers. Direct dependencies can pass full results or named fields into a child. See the [binding example](ARCHITECTURE.md#output-bindings). The jobs API searches and sorts across all pages. Export one page as JSON or the full account history as streaming NDJSON. Public visitors use browser workers. The full API also completed an authenticated text job on Render. The three-worker results above were measured locally.
 
 [Development](DEVELOPMENT.md) · [Deployment](DEPLOYMENT.md) · [Contributing](CONTRIBUTING.md) · [Changes](CHANGELOG.md)
