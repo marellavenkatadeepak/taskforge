@@ -301,6 +301,23 @@ textarea {
 .landing > div {
   margin-top: 10vh;
 }
+.landing h1 span { color: #b4aaff; }
+@media (min-width: 960px) {
+  .landing > div:has(> h1) { position:relative; isolation:isolate; }
+  .landing h1::after {
+    content:"";
+    position:absolute;
+    pointer-events:none;
+    z-index:-1;
+    right:2%;
+    top:10%;
+    width:36%;
+    aspect-ratio:1;
+    border-radius:50%;
+    background:repeating-linear-gradient(90deg,#fff4,#fff0 3px,#14123b40 10px,#08072566 12px),linear-gradient(130deg,#92ffdc,#668bff 38%,#8753ff 72%,#ffc7ed);
+    mask:repeating-linear-gradient(-26deg,black 0 17%,transparent 17% 19%);
+  }
+}
 .landing h1 {
   font-size: clamp(44px, 7vw, 90px);
   letter-spacing: -0.055em;

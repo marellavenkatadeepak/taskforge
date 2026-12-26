@@ -324,7 +324,7 @@ function Console() {
           <small>BACKGROUND JOBS / DEVELOPER CONSOLE</small>
           <h1>
             Give every job
-            <br />a paper trail.
+            <br />a <span>paper trail.</span>
           </h1>
           <p>Distributed jobs. Reliable execution. Real-time visibility.</p>
           <form

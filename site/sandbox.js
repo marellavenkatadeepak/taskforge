@@ -1,12 +1,35 @@
 const field=document.querySelector("#input"), form=document.querySelector("#run"),result=document.querySelector("#result"),type=document.querySelector("#kind"), pool=document.querySelector("#pool")
 const samples={text:"A job enters the queue. A worker claims the job. If the worker disappears, another worker can retry the job.",sum:"18, 12, 16, 8, 20, 11, 31, 9, 18"}
-type.onchange=()=>{field.value=samples[type.value];result.textContent="Ready to run."}
+function tokenize(){
+  const value=field.value.trim()
+  if(!value)return []
+  return type.value==="text" ? value.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[] : value.split(/[\s,]+/).map(Number)
+}
+const valid=items=>items.length>0 && (type.value!=="sum"||items.every(v=>Number.isFinite(v)&&Math.abs(v)<=1e12))
+const boundary=(i,total,n)=>Math.floor(i*total/n)
+function preview(){
+  const items=tokenize(),total=items.length
+  const n=valid(items)?Math.min(Number(pool.value),total):0
+  const bars=document.querySelector("#bars")
+  document.querySelector("#split figcaption").textContent=n?
+    total+" item"+(total===1?"":"s")+" → "+n+" worker"+(n===1?"":"s"):"Enter valid input to preview the split"
+  bars.replaceChildren(...Array.from({length:n},(_,i)=>{
+    const bar=document.createElement("span")
+    const count=boundary(i+1,total,n)-boundary(i,total,n)
+    bar.style.flexGrow=count
+    bar.textContent="W"+(i+1)+" · "+count
+    return bar
+  }))
+  result.textContent="Ready to run."
+}
+field.oninput=pool.onchange=preview
+type.onchange=()=>{field.value=samples[type.value];preview()}
 type.onchange()
 form.onsubmit=async e=>{
   e.preventDefault()
   const kind=type.value
-  const items=kind==="text" ? field.value.toLowerCase().match(/[\p{L}\p{N}]+/gu)||[] : field.value.trim().split(/[\s,]+/).map(Number)
-  if(!field.value.trim()||!items.length||kind==="sum"&&items.some(v=>!Number.isFinite(v)||Math.abs(v)>1e12)){
+  const items=tokenize()
+  if(!valid(items)){
     result.textContent="Use words or a list of finite numbers up to one trillion each.";return
   }
   const workers=[],n=Math.min(Number(pool.value),items.length),start=performance.now()
@@ -19,7 +42,7 @@ form.onsubmit=async e=>{
       const timer=setTimeout(()=>reject(Error("Timed out")),10000)
       worker.onerror=()=>{clearTimeout(timer);reject(Error("Worker unavailable"))}
       worker.onmessage=e=>{clearTimeout(timer);resolve(e.data)}
-      worker.postMessage({index,kind,items:items.slice(Math.floor(index*items.length/n),Math.floor((index+1)*items.length/n))})
+      worker.postMessage({index,kind,items:items.slice(boundary(index,items.length,n),boundary(index+1,items.length,n))})
     })))
     let summary
     if(kind==="sum"){

@@ -29,6 +29,7 @@ def exercise(url):
             page.on("pageerror", lambda e: errors.append(str(e)))
             assert page.goto(url, wait_until="networkidle").status == 200
             page.locator("#input").fill("worker test worker demo")
+            assert page.locator("#bars span").all_text_contents() == ["W1 · 1", "W2 · 1", "W3 · 2"]
             page.locator("#run button").click()
             page.get_by_text("4 words · 3 distinct", exact=False).wait_for()
             assert "Worker 3" in page.locator("#result").inner_text()
@@ -41,6 +42,7 @@ def exercise(url):
             assert "Worker 5" in page.locator("#result").inner_text()
             page.locator("#input").fill("bad input")
             page.locator("#run button").click()
+            assert page.locator("#bars span").count() == 0
             assert "finite numbers" in page.locator("#result").inner_text()
             assert "79.93" in page.locator("#cards").inner_text()
             page.get_by_role("button", name="1 worker").click()

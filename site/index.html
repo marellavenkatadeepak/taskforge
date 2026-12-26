@@ -2,11 +2,39 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>TaskForge · Run a browser job and explore the distributed system</title><link rel="icon" href="icon.svg">
 <style>
 *{box-sizing:border-box}body{margin:auto;max-width:1170px;background:#0c0e13;color:#f0f3ff;font:16px/1.55 system-ui;padding:0 5% 60px}nav,div,header,footer{display:flex;gap:15px;align-items:center;flex-wrap:wrap}header{padding:25px 0;border-bottom:1px solid #282c39}strong{margin-right:auto;font-size:20px;letter-spacing:-.7px}a{color:#b2acff;text-decoration:none}a:hover{text-decoration:underline}small{color:#b4adff;letter-spacing:2px;font-size:11px;font-weight:bold}h1{font-size:clamp(40px,6vw,75px);letter-spacing:-.063em;line-height:1.04;margin:20px 0}h2{letter-spacing:-1px;margin:0 0 14px;font-size:30px}p{color:#aab1c4;max-width:670px}section{padding:58px 0;border-bottom:1px solid #252934}nav{margin:25px 0 20px;gap:8px}button,code{font:inherit;border-radius:8px;color:#ccd0de;background:#151822;border:1px solid #2a3040;padding:10px 15px}button{cursor:pointer}button:hover,button[aria-pressed=true]{background:#614ee8;color:white}article{background:#141720;border:1px solid #282d3b;border-radius:14px;overflow:hidden;padding:22px;flex:1;min-width:140px}b{font-size:clamp(22px,3vw,34px);letter-spacing:-1px;display:block}em{font-style:normal;color:#55d9ae}label{display:block;color:#b0b9d1;margin-top:12px;font-size:13px}meter{width:100%;height:19px;accent-color:#7f6efa}meter::-webkit-meter-optimum-value{background:#887dff}meter::-webkit-meter-bar{background:#252b3d;border:none}#shot{width:100%;border:1px solid #353948;border-radius:15px}code{font-family:monospace;font-size:14px;overflow-wrap:anywhere}footer{padding-top:25px}output{display:block;background:#171927;border-left:3px solid #7b68fa;padding:20px;color:#c1c8dc}summary{cursor:pointer}li{margin:8px 0;color:#bac2d5}@media(max-width:600px){section{padding:36px 0}article{min-width:125px;padding:14px}button{font-size:14px;padding:9px}header{font-size:13px}}
-select,textarea{display:block;width:100%;margin:6px 0 8px;color:#eef1ff;background:#151821;padding:12px;border:1px solid #393e52;border-radius:8px;font:15px system-ui}textarea{height:110px;resize:vertical;line-height:1.6}form>div label{flex:1;min-width:135px}form button{background:#6956e9;margin:10px 0 18px;font-weight:600;padding:11px 24px}#result{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.8 Consolas,monospace;margin-bottom:16px}#measurements h1{font-size:clamp(30px,4vw,48px)}@media(max-width:600px){#sandbox{padding-top:25px}#sandbox h1{font-size:38px}}</style></head><body>
+select,textarea{display:block;width:100%;margin:6px 0 8px;color:#eef1ff;background:#151821;padding:12px;border:1px solid #393e52;border-radius:8px;font:15px system-ui}textarea{height:110px;resize:vertical;line-height:1.6}form>div label{flex:1;min-width:135px}form button{background:#6956e9;margin:10px 0 18px;font-weight:600;padding:11px 24px}#result{white-space:pre-wrap;overflow-wrap:anywhere;font:14px/1.8 Consolas,monospace;margin-bottom:16px}#measurements h1{font-size:clamp(30px,4vw,48px)}@media(max-width:600px){#sandbox{padding-top:25px}#sandbox h1{font-size:38px}}
+#sandbox{display:grid;grid-template-columns:1fr 1fr;gap:18px 5%;align-items:center}
+#sandbox h1{font-size:clamp(46px,5.5vw,76px);text-wrap:balance}
+#sandbox h1 span{color:#b6aaff}
+#sandbox p{max-width:42ch;text-wrap:pretty}
+#run{padding:8px 22px 5px;background:#141621;border:1px solid #33364c;border-radius:20px}
+#run button{width:100%;background:#6046da}
+#run button:hover{background:#7459ef}
+#result{grid-column:1/-1;margin:0;border-radius:0 12px 12px 0}
+#sandbox>a{grid-column:1/-1}
+#split{margin:26px 0 0;max-width:420px}
+#bars{gap:5px;flex-wrap:nowrap}
+#bars span{min-width:0;flex:1;text-align:center;color:#d8dcf7;font:12px monospace}
+#bars span:before{content:"";display:block;height:46px;border-radius:6px;margin-bottom:8px;background:repeating-linear-gradient(90deg,#fff4,#fff0 3px,#14123b40 10px,#08072566 12px),linear-gradient(130deg,#92ffdc,#668bff 38%,#8753ff 72%,#ffc7ed)}
+#split figcaption{font:12px monospace;color:#bac3d9;margin-bottom:10px}
+:focus-visible{outline:3px solid #9effdf;outline-offset:3px}
+@media(prefers-reduced-motion:no-preference){
+ #bars span:before{animation:divide .32s ease-out both}
+ @keyframes divide{from{transform:scaleX(.2);opacity:.3}}
+ button{transition:background .18s,transform .18s}button:active{transform:scale(.97)}
+}
+@media(max-width:820px){
+ #sandbox{grid-template-columns:minmax(0,1fr)}
+ #sandbox h1{font-size:clamp(36px,8vw,54px);margin:12px 0}
+ #split{margin:16px 0 0}#bars span:before{height:26px}
+ #run{padding:4px 14px 0}#sandbox p{font-size:14px;max-width:60ch}
+}
+</style></head><body>
 <header><img width="33" src="icon.svg" alt=""><strong>TaskForge</strong><a href="#system">Architecture</a><a href="#console">Console</a><a href="https://github.com/marellavenkatadeepak/taskforge">GitHub ↗</a></header>
-<section id="sandbox"><small>INTERACTIVE DEMO　 /　 IN YOUR BROWSER</small>
-<h1>Split a job across workers.</h1>
+<section id="sandbox"><section-intro><small>INTERACTIVE DEMO　 /　 IN YOUR BROWSER</small>
+<h1>Split a job across <span>workers.</span></h1>
 <p>Choose a workload and edit the input. This limited demo runs real Web Workers in your browser. The input stays on this page. The full PostgreSQL, Redis and Celery stack runs separately with Docker.</p>
+<figure id="split"><figcaption></figcaption><div id="bars"></div></figure></section-intro>
 <form id="run"><div><label>Workload<select id="kind"><option value="text">Word frequencies</option><option value="sum">Number aggregation</option></select></label><label>Worker limit<select id="pool"><option>1</option><option selected>3</option><option>5</option></select></label></div>
 <label>Job input<textarea maxlength="30000" id="input" required></textarea></label><button type="submit">Run job →</button></form>
 <output id="result" aria-live="polite"></output><a href="#measurements">Compare recorded Docker runs ↓</a></section>
