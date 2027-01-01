@@ -10,6 +10,20 @@ The [hosted API](https://taskforge-mvd.onrender.com/docs) runs FastAPI, Redis, a
 
 [Run the interactive browser demo](https://marellavenkatadeepak.github.io/taskforge/) · Try word counting or numerical aggregation with one to five browser workers. The separate Docker benchmarks and screenshots are recorded. For persistent jobs and distributed workers, run Compose locally.
 
+![TaskForge word count in the browser sandbox](docs/screenshots/taskforge-dashboard.jpg)
+
+### How many workers helped?
+
+| Local Celery workers | Jobs per second | p95 latency |
+| ---: | ---: | ---: |
+| 1 | 53.46 | 6,081 ms |
+| 3 | 79.93 | 477 ms |
+| 5 | 79.44 | 496 ms |
+
+Throughput levelled off after three workers in this sample. Each row represents one run of 1,000 short text jobs on the earlier core, before the scheduler changes. The hosted API uses one worker. In a separate recovery drill, another worker completed the interrupted job after 29.09 seconds.
+
+[Inspect the measurements and recovery drills](BENCHMARKS.md) · [Interactive case study](https://marellavenkatadeepak.github.io/marella-portfolio/#project-taskforge)
+
 ![TaskForge local demo with actual worker activity](dashboard.png)
 
 [Mobile screenshot](mobile.png) · [Architecture and ER diagram](ARCHITECTURE.md) · [Measurements](BENCHMARKS.md) · [Interview guide](INTERVIEW_PREPARATION.md) · [Progress](PROGRESS.md)
