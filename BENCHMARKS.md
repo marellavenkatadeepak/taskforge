@@ -1,4 +1,42 @@
-# Local measurements · 23 December 2026
+# TaskForge local measurements
+
+## Current scheduler · 2 January 2027
+
+[Source b07470c](https://github.com/marellavenkatadeepak/taskforge/tree/b07470ccf4049ce24149c00bd0b17c972d2048fe) · [Raw trials in execution order](scheduler-runs.jsonl) · [Load generator](bench.py)
+
+| Containers | Jobs/s, median | Jobs/s, range | p95 ms, median | p95 ms, range |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 52.46 | 46.54–67.65 | 597 | 592–646 |
+| 3 | 41.05 | 39.34–48.87 | 527 | 501–538 |
+| 5 | 66.48 | 63.27–68.75 | 464 | 458–474 |
+
+All 9,000 jobs completed. Five containers had the highest median throughput and the lowest median p95. Three containers finished fewer jobs per second than one despite lower p95 latency. Throughput includes submission time. The latency clock starts when each job is created.
+
+Each row summarizes three independent client sessions of 1,000 short text jobs. The harness uses eight submission threads, polls completion, reconciles submitted IDs and checks one word-count output per run. The database also reported 9,000 completed rows at the end. p95 is the nearest-rank creation-to-finish time within a trial. Ranges are the observed minimum and maximum across three trials.
+
+**Environment.** Docker Desktop on Windows, Linux engine reporting 16 CPUs and 8,166,506,496 bytes of RAM. PostgreSQL 16, Redis 7, Python 3.12.16, Celery 5.7.0 and HTTPX 0.29.0. One API process, one scheduler and two prefork processes per worker container. The load generator shared the API container. The source hashes of forge.py and bench.py matched the checkout.
+
+**Interpretation.** The one- and five-container throughput ranges overlap. Trials ran in ascending order against the same accumulating database on a shared workstation. Other work, including a browser preview, could affect timings. These results do not isolate a bottleneck or predict hosted capacity. The older measurements below use different code and should not be treated as a controlled comparison.
+
+### Reproduce on an isolated local stack
+
+Use a fresh project name, free loopback ports and the source revision above. Build once. Run the following Bash commands in the repository root. The original run remapped the host API port to 18123 and used an isolated image tag. The generator calls port 8000 inside the container in either case.
+
+```bash
+set -e
+dc() { docker compose -p tf-local-study "$@"; }
+dc build api
+for count in 1 3 5; do
+  dc up --wait -d --no-build --scale worker="$count" api scheduler worker
+  sleep 5
+  for trial in 1 2 3; do
+    dc exec -T api python -c "exec(open('bench.py').read().replace('127.0.0.1:8123','127.0.0.1:8000'))" 1000
+  done
+done
+dc stop
+```
+
+## Historical measurements · 23 December 2026
 
 Windows host, Docker Desktop Linux engine reporting 16 CPUs and 8,166,506,496 bytes RAM. Python 3.12, PostgreSQL 16, Redis 7, one FastAPI process, one scheduler, two prefork processes per Celery container, prefetch multiplier 1. These measurements cover the original core before adding the recurring schedule and DAG scans. Re-run before sizing a deployment.
 

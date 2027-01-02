@@ -14,13 +14,15 @@ The [hosted API](https://taskforge-mvd.onrender.com/docs) runs FastAPI, Redis, a
 
 ### How many workers helped?
 
-| Local Celery workers | Jobs per second | p95 latency |
-| ---: | ---: | ---: |
-| 1 | 53.46 | 6,081 ms |
-| 3 | 79.93 | 477 ms |
-| 5 | 79.44 | 496 ms |
+Three local trials per configuration, 1,000 short text jobs each. The hosted service uses one worker and the browser sandbox uses Web Workers.
 
-Throughput levelled off after three workers in this sample. Each row represents one run of 1,000 short text jobs on the earlier core, before the scheduler changes. The hosted API uses one worker. In a separate recovery drill, another worker completed the interrupted job after 29.09 seconds.
+| Containers | Jobs/s, median | Jobs/s, range | p95 ms, median | p95 ms, range |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 52.46 | 46.54–67.65 | 597 | 592–646 |
+| 3 | 41.05 | 39.34–48.87 | 527 | 501–538 |
+| 5 | 66.48 | 63.27–68.75 | 464 | 458–474 |
+
+All 9,000 jobs completed. Five containers had the highest median throughput and the lowest median p95. Three containers finished fewer jobs per second than one despite lower p95 latency. Throughput includes submission time. The latency clock starts when each job is created.
 
 [Inspect the measurements and recovery drills](BENCHMARKS.md) · [Interactive case study](https://marellavenkatadeepak.github.io/marella-portfolio/#project-taskforge)
 
@@ -95,6 +97,6 @@ docker compose --profile monitoring up -d
 
 Host smoke and benchmark scripts require HTTPX. Install Playwright and its Chromium browser to run `python browser.py`. Prometheus uses port 9090 and Grafana uses 3100 with a preconfigured data source. Query forge_jobs or forge_workers. Queue pause requires an admin. For a disposable local operator, use `docker compose exec db psql -U forge` and update only your own test user with `UPDATE users SET role='admin' WHERE email='operator@example.invalid';`.
 
-[Twelve tests passed with 89% coverage](COVERAGE.txt). Three containers completed 1,000 lightweight jobs at 79.93 jobs/s in one local run. See [benchmarks and recovery limitations](BENCHMARKS.md). A four-node fork and join was tested through real workers. Direct dependencies can pass full results or named fields into a child. See the [binding example](ARCHITECTURE.md#output-bindings). The jobs API searches and sorts across all pages. Export one page as JSON or the full account history as streaming NDJSON. Public visitors use browser workers. The full API also completed an authenticated text job on Render. The three-worker results above were measured locally.
+[Twelve tests passed with 89% coverage](COVERAGE.txt). The earlier 79.93 jobs/s result used the pre-scheduler core. See [benchmarks and recovery limitations](BENCHMARKS.md). A four-node fork and join was tested through real workers. Direct dependencies can pass full results or named fields into a child. See the [binding example](ARCHITECTURE.md#output-bindings). The jobs API searches and sorts across all pages. Export one page as JSON or the full account history as streaming NDJSON. Public visitors use browser workers. The full API also completed an authenticated text job on Render. The three-worker results above were measured locally.
 
 [Development](DEVELOPMENT.md) · [Deployment](DEPLOYMENT.md) · [Contributing](CONTRIBUTING.md) · [Changes](CHANGELOG.md)
